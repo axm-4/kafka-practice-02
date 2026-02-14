@@ -22,6 +22,7 @@ import org.example.common.StringSetDeserializer;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
+import java.util.regex.Pattern;
 
 public class ChatFilter implements AutoCloseable {
     private static final String RAW_MESSAGES_TOPIC_NAME = "messages";
@@ -133,14 +134,16 @@ public class ChatFilter implements AutoCloseable {
         public void process(FixedKeyRecord<String, SimpleMessage> record) {
             SimpleMessage msg = record.value();
             String text = msg.getText();
+            String updatedText = text;
             try (KeyValueIterator<String, String> it = wordStore.all()) {
                 while (it.hasNext()) {
                     String badWord = it.next().key;
-                    text = text.replaceAll("(?i)" + badWord, "***");
+                    String escapedBadWord = Pattern.quote(badWord); // Экранируем спецсимволы, чтобы "." или "*" не сломали регулярку
+                    updatedText = text.replaceAll("(?i)" + escapedBadWord, "***");
                 }
             }
-            msg.setText(text);
-            context.forward(record.withValue(msg));
+            SimpleMessage updatedMessage = new SimpleMessage(msg.getSender(), updatedText);
+            context.forward(record.withValue(updatedMessage));
         }
     }
 }
