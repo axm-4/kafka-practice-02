@@ -20,9 +20,11 @@ public class IncomingMessagesPrinter extends AbstractSimpleMessageConsumer {
                                       String topicName,
                                       PrintStream targetPrintStream) {
         super(serverAddress, username, topicName);
-        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest"); // Начало чтения с самого начала
-        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "true"); // Автоматический коммит смещений
-        properties.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, "6000");  // Время ожидания активности от консьюмера
+        // Читаем только сообщения с момента подключения
+        properties.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "latest");
+        properties.put(ConsumerConfig.ENABLE_AUTO_COMMIT_CONFIG, "true");
+        properties.put(ConsumerConfig.AUTO_COMMIT_INTERVAL_MS_CONFIG, "1000");
+        properties.put(ConsumerConfig.SESSION_TIMEOUT_MS_CONFIG, "45000"); // 45 секунд
         this.username = username;
         this.targetPrintStream = Objects.requireNonNull(targetPrintStream);
     }
@@ -42,7 +44,6 @@ public class IncomingMessagesPrinter extends AbstractSimpleMessageConsumer {
                         targetPrintStream.println(record.value());
                     }
                 }
-                consumer.commitSync();
             }
         } catch (WakeupException e) {
             System.out.println("Считывание завершается");
