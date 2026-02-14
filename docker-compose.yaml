@@ -1,0 +1,161 @@
+services:
+  # Первый инстанс брокера
+  kafka-0:
+    image: bitnamilegacy/kafka:3.4
+    ports:
+      - "9094:9094"
+    environment:
+      - KAFKA_ENABLE_KRAFT=yes
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka-0:9093,1@kafka-1:9093
+      - KAFKA_KRAFT_CLUSTER_ID=abcdefghijklmnopqrstuv
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka-0:9092,EXTERNAL://127.0.0.1:9094
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=false
+
+    volumes:
+      - kafka_0_data:/bitnami/kafka
+
+  # Второй инстанс брокера
+  kafka-1:
+    image: bitnamilegacy/kafka:3.4
+    ports:
+      - "9095:9095"
+    environment:
+      - KAFKA_ENABLE_KRAFT=yes
+      - ALLOW_PLAINTEXT_LISTENER=yes
+      - KAFKA_CFG_NODE_ID=1
+      - KAFKA_CFG_PROCESS_ROLES=broker,controller
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka-0:9093,1@kafka-1:9093
+      - KAFKA_KRAFT_CLUSTER_ID=abcdefghijklmnopqrstuv
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9095
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka-1:9092,EXTERNAL://127.0.0.1:9095
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      - KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=false
+
+    volumes:
+      - kafka_1_data:/bitnami/kafka
+
+  # Создание топиков
+  kafka-init:
+    image: bitnamilegacy/kafka:3.4
+    depends_on:
+      - kafka-0
+      - kafka-1
+    command: >
+      bash -c '
+      echo "Waiting for Kafka...";
+
+      until kafka-topics.sh --bootstrap-server kafka-0:9092 --list >/dev/null 2>&1; do
+        echo "Kafka not ready yet...";
+        sleep 2;
+      done;
+
+      echo "Kafka is ready. Creating topic...";
+
+      kafka-topics.sh \
+        --create \
+        --if-not-exists \
+        --topic messages \
+        --bootstrap-server kafka-0:9092 \
+        --partitions 3 \
+        --replication-factor 2;
+
+      kafka-topics.sh \
+        --create \
+        --if-not-exists \
+        --topic filtered_messages \
+        --bootstrap-server kafka-0:9092 \
+        --partitions 3 \
+        --replication-factor 2;
+
+      kafka-topics.sh \
+        --create \
+        --if-not-exists \
+        --topic blocked_users \
+        --bootstrap-server kafka-0:9092 \
+        --partitions 3 \
+        --replication-factor 2 \
+        --config cleanup.policy=compact;
+
+      kafka-topics.sh \
+        --create \
+        --if-not-exists \
+        --topic censorship_words \
+        --bootstrap-server kafka-0:9092 \
+        --partitions 3 \
+        --replication-factor 2 \
+        --config cleanup.policy=compact;
+
+      echo "Topic created. Exiting."
+      '
+
+  # Веб-панель
+  ui:
+    image: provectuslabs/kafka-ui:v0.7.0
+    ports:
+      - "8080:8080"
+    environment:
+      - KAFKA_CLUSTERS_0_BOOTSTRAP_SERVERS=kafka-0:9092
+      - KAFKA_CLUSTERS_0_NAME=kraft
+
+  # Конфигурация фильтра чата
+  chat-filter:
+    volumes:
+      - chat_filter_data:/tmp/kafka-streams
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    build: .
+    container_name: chat-filter
+    environment:
+      - CHAT_FILTER_SERVER_ADDRESS=kafka-0:9092
+      - CHAT_FILTER_STATE_DIR_PATH=/tmp/kafka-streams
+    command:
+      - "java"
+      - "-jar"
+      - "/app/chat-filter.jar"
+
+  # Конфигурация клиента чата 1 (user1)
+  chat-client-1:
+    stdin_open: true # Equivalent to -i in docker run
+    tty: true  # Equivalent to -t in docker run
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    build: .
+    container_name: chat-client-1
+    environment:
+      - CHAT_CLIENT_SERVER_ADDRESS=kafka-0:9092
+      - CHAT_CLIENT_USER_NAME=user1
+    command:
+      - "java"
+      - "-jar"
+      - "/app/chat-client.jar"
+
+  # Конфигурация клиента чата 2 (user2)
+  chat-client-2:
+    stdin_open: true # Equivalent to -i in docker run
+    tty: true  # Equivalent to -t in docker run
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    build: .
+    container_name: chat-client-2
+    environment:
+      - CHAT_CLIENT_SERVER_ADDRESS=kafka-0:9092
+      - CHAT_CLIENT_USER_NAME=user2
+    command:
+      - "java"
+      - "-jar"
+      - "/app/chat-client.jar"
+
+volumes:
+  kafka_0_data:
+  kafka_1_data:
+  chat_filter_data:
