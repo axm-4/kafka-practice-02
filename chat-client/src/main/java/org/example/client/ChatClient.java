@@ -32,7 +32,13 @@ public class ChatClient implements AutoCloseable {
     public void sendMessage(String recipient, String text) {
         var message = new SimpleMessage(this.username, text);
         ProducerRecord<String, Object> record = new ProducerRecord<>(WRITE_TOPIC_NAME, recipient, message);
-        commonProducer.send(record);
+        // Добавляем Callback
+        commonProducer.send(record, (metadata, exception) -> {
+            if (exception != null) {
+                System.err.printf("[Ошибка]: Не удалось отправить сообщение для %s: %s%n",
+                        recipient, exception.getMessage());
+            }
+        });
     }
 
     public void blockUser(String usernameToBlock) {
@@ -89,6 +95,7 @@ public class ChatClient implements AutoCloseable {
     @Override
     public synchronized void close() {
         if (commonProducer != null) {
+            commonProducer.flush();
             commonProducer.close();
         }
         if (incomingMessagesPrinter != null) {
